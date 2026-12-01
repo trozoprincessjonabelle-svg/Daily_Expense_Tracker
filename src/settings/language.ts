@@ -136,6 +136,9 @@ const TAGALOG: Record<string, string> = {
   'Available Balance': 'Puwedeng gastusin',
   'Savings goal': 'Layunin sa pag-iipon',
   'Savings goal refund': 'Ibinalik mula sa layunin sa pag-iipon',
+  'Savings goal refund cannot be deleted': 'Hindi mabubura ang refund mula sa layunin sa pag-iipon',
+  'This refund belongs to a deleted savings goal. It cannot be deleted because that would remove the returned money from your wallet while the goal no longer exists.': 'Galing ang refund na ito sa binurang layunin sa pag-iipon. Hindi ito maaaring burahin dahil mawawala sa wallet ang perang naibalik habang wala na ang layunin.',
+  'The refund from the deleted savings goal will be kept. Other recent transactions shown on Home will be permanently deleted. This cannot be undone. Deleting savings contributions also reduces their goal progress and returns those amounts to your available balance. Deleting emergency-fund entries also changes your emergency-fund balance.': 'Mananatili ang refund mula sa binurang layunin sa pag-iipon. Permanenteng mabubura ang iba pang kamakailang transaksyon sa Home. Hindi na ito maibabalik. Kapag binura ang mga ambag sa ipon, bababa rin ang progreso ng layunin at maibabalik ang halaga sa magagamit mong balanse. Babaguhin din ng pagbura ng mga entry sa emergency fund ang balanse nito.',
   'Available balance will go below zero': 'Bababa sa zero ang puwedeng gastusin',
   New: 'Bago',
   'Create a savings goal': 'Gumawa ng layunin sa pag-iipon',
@@ -435,6 +438,14 @@ const TAGALOG: Record<string, string> = {
   'Nice work keeping spending in view': 'Magaling at nababantayan mo ang mga gastos',
   'Expenses exceed recorded income': 'Mas mataas ang gastos kaysa sa naitalang kita',
   'Food': 'Pagkain',
+  'Savings goal contribution': 'Ambag sa layunin sa ipon',
+  'Upcoming event payment': 'Bayad sa nakaplanong gastusin',
+  'Emergency fund contribution': 'Ambag sa pondong pang-emergency',
+  'Emergency fund transfer': 'Paglipat ng pondong pang-emergency',
+  'Emergency fund expense': 'Gastos mula sa pondong pang-emergency',
+  'Transfer to savings': 'Ilipat sa ipon',
+  'Transfer to wallet': 'Ibalik sa wallet',
+  'Transfer from savings': 'Gamit mula sa ipon',
   'Transport': 'Pamasahe',
   'School supplies': 'Gamit sa paaralan',
   'Projects & printing': 'Proyekto at pagpapalimbag',
@@ -556,6 +567,9 @@ const TAGALOG: Record<string, string> = {
     'Maaaring baguhin ang mga tuntuning ito. Ipinapakita sa itaas ang petsa ng pinakahuling pagbabago. Kung kailangan ng panibagong pagsang-ayon, hihilingin ito ng app bago ka magpatuloy.',
   'Recent activity': 'Kamakailang aktibidad',
   'Ask your AI Coach': 'Magtanong sa AI Coach',
+  ' At or below your ': ' Nasa o mas mababa sa ',
+  'Money left:': 'Natitirang pera:',
+  'Check today’s remaining expenses.': 'Suriin ang mga natitirang gastusin ngayong araw.',
   'Something went wrong': 'Nagkaproblema',
 };
 
@@ -571,7 +585,13 @@ export function translate(language: AppLanguage, text: string): string {
     return `${leading}${normalizedTranslation}${trailing}`;
   }
 
-  let match = text.match(/^Spending is up (\d+)%$/);
+  let match = text.match(/^Note \(e\.g\. (.+)\)$/);
+  if (match) return `Tala (hal. ${match[1]})`;
+  match = text.match(/^Insufficient wallet balance\. You have ₱([\d,.]+) available\.$/);
+  if (match) return `Kulang ang balanse sa wallet. Mayroon kang ₱${match[1]} na magagamit.`;
+  match = text.match(/^Expense exceeds your available wallet balance of ₱([\d,.]+)\.$/);
+  if (match) return `Lumalampas ang gastos sa balanse ng wallet mo. ₱${match[1]} lang ang magagamit.`;
+  match = text.match(/^Spending is up (\d+)%$/);
   if (match) return `Tumaas ng ${match[1]}% ang gastos`;
   match = text.match(/^Spending is down (\d+)%$/);
   if (match) return `Bumaba ng ${match[1]}% ang gastos`;
@@ -585,6 +605,12 @@ export function translate(language: AppLanguage, text: string): string {
   if (match) return `Naibalik ang ${match[1]} transaksyon.`;
   match = text.match(/^Backup created \((\d+) messages?\)\.$/);
   if (match) return `Nagawa ang backup (${match[1]} mensahe).`;
+  match = text.match(/^ At or below your (\d+)% alert limit\.$/);
+  if (match) return ` Nasa o mas mababa ito sa ${match[1]}% alert limit mo.`;
+  match = text.match(/^ Daily alert set for (\d+)%\.$/);
+  if (match) return ` Nakatakda ang arawang babala sa ${match[1]}%.`;
+  match = text.match(/^Money left: (.+) \((\d+)%\)\. Check today’s remaining expenses\.$/);
+  if (match) return `Natitirang pera: ${match[1]} (${match[2]}%). Suriin ang mga natitirang gastusin ngayong araw.`;
   match = text.match(/^ It’s at or below your (\d+)% alert level\.$/);
   if (match) return ` Nasa o mas mababa ito sa antas ng babala mong ${match[1]}%.`;
   match = text.match(/^ Your monthly alert is set for (\d+)%\.$/);

@@ -1,10 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useRef } from 'react';
 import { Modal, StyleSheet, View } from 'react-native';
-import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
+import { setAudioModeAsync, useAudioPlayer } from 'expo-audio';
 import { LocalizedText as Text } from '@/components/LocalizedText';
 import { formatMoney } from '@/ledger/format';
-import { useTheme } from '@/theme';
+import { colors, useTheme } from '@/theme';
 import { Button } from '../Button';
 
 export function CriticalLowCashModal({
@@ -19,8 +19,9 @@ export function CriticalLowCashModal({
   onClose: () => void;
 }) {
   const theme = useTheme();
+  const player = useAudioPlayer(require('../../../assets/sounds/low-cash.wav'));
   const playedForVisible = useRef(false);
-  const alertColor = theme.warning;
+  const alertColor = colors.warningRose;
 
   useEffect(() => {
     if (!visible) {
@@ -29,24 +30,21 @@ export function CriticalLowCashModal({
     }
     if (playedForVisible.current) return;
     playedForVisible.current = true;
-    let player: ReturnType<typeof createAudioPlayer> | null = null;
-    let disposed = false;
+    let cancelled = false;
     void (async () => {
       await setAudioModeAsync({
         allowsRecording: false,
         playsInSilentMode: true,
       });
-      if (disposed) return;
-      player = createAudioPlayer(require('../../../assets/sounds/low-cash.wav'));
+      if (cancelled) return;
+      await player.seekTo(0);
+      if (cancelled) return;
       player.play();
-    })().catch(() => {
-      player?.remove();
-    });
+    })().catch(() => {});
     return () => {
-      disposed = true;
-      player?.remove();
+      cancelled = true;
     };
-  }, [visible]);
+  }, [player, visible]);
   return (
     <Modal
       visible={visible}
@@ -56,16 +54,21 @@ export function CriticalLowCashModal({
       onRequestClose={onClose}
     >
       <View style={styles.overlay}>
-        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.warningBorder }]}>
-          <View style={[styles.icon, { backgroundColor: theme.warningSurface }]}>
+        <View style={[styles.card, { backgroundColor: theme.card, borderColor: colors.warningRoseBorder }]}>
+          <View style={[styles.icon, { backgroundColor: colors.warningRoseSurface }]}>
             <Ionicons name="warning" size={25} color={alertColor} />
           </View>
           <Text style={[styles.eyebrow, { color: alertColor }]}>LOW-CASH ALERT</Text>
           <Text style={[styles.title, { color: theme.text }]}>Money is running very low</Text>
           <Text style={[styles.body, { color: theme.textSecondary }]}>
-            You have {formatMoney(remaining)} left today ({percent}% of today’s income). Check today’s remaining expenses.
+            Money left: {formatMoney(remaining)} ({percent}%). Check today’s remaining expenses.
           </Text>
-          <Button label="Got it" icon="checkmark" onPress={onClose} style={styles.button} />
+          <Button
+            label="Got it"
+            icon="checkmark"
+            onPress={onClose}
+            style={[styles.button, { borderWidth: 1, borderColor: colors.warningRose }]}
+          />
         </View>
       </View>
     </Modal>

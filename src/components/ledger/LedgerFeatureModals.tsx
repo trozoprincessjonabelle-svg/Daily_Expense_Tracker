@@ -281,7 +281,7 @@ export function UpcomingEventModal({
       visible={visible}
       title={event ? 'Edit upcoming event' : 'Add upcoming cost'}
       icon="calendar-outline"
-      iconTint={theme.warning}
+      iconTint={theme.event}
       onClose={onClose}
     >
       <Field label="Cost name" value={title} onChangeText={setTitle} placeholder="e.g. Birthday" />

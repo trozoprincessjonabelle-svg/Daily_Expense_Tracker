@@ -4,6 +4,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { releaseLocalConversation } from '@/ai/local';
 import { deleteAllAttachments } from '@/attachments/files';
 import { getDb, newId } from '@/db/client';
+import { settleOrphanedSavingsGoalContributions } from '@/db/ledger';
 import type { Conversation } from '@/db/conversations';
 import type { StoredBudget } from '@/db/budgets';
 import type { EmergencyFund, LedgerTransaction, UpcomingEvent } from '@/db/ledger';
@@ -379,6 +380,7 @@ export async function restoreBackup(
           );
         }
       }
+      await settleOrphanedSavingsGoalContributions(db);
       await db.runAsync(
         'UPDATE ledger_emergency_fund SET balance = ?, goal = ? WHERE id = 1',
         backup.ledger.emergencyFund.balance,

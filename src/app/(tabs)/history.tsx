@@ -6,14 +6,21 @@ import { LocalizedText as Text } from '@/components/LocalizedText';
 import { pickTransactionsCsv, exportTransactionsCsv } from '@/backup/ledgerCsv';
 import { TransactionRow } from '@/components/ledger/TransactionRow';
 import { QUICK_EXPENSE_CATEGORIES, TransactionForm } from '@/components/ledger/TransactionForm';
-import { isEmergencyFundMovement, type LedgerTransaction } from '@/db/ledger';
+import {
+  isEmergencyFundMovement,
+  isSavingsGoalRefund,
+  SAVINGS_GOAL_REFUND_DELETE_WARNING,
+  type LedgerTransaction,
+} from '@/db/ledger';
 import { useLedgerTransactions } from '@/hooks/useLedgerTransactions';
 import { formatMoney, formatTime } from '@/ledger/format';
 import { useSettings } from '@/settings/SettingsContext';
 import { useTheme } from '@/theme';
 import { SmoothPressable } from '@/components/SmoothPressable';
-import { confirmAction, confirmActionWithText } from '@/utils/confirm';
+import { confirmAction, confirmActionWithText, showMessage } from '@/utils/confirm';
+import { InsightsScreen } from './insights';
 
+type HistoryTab = 'transactions' | 'insights';
 type Filter = 'all' | 'expense' | 'income' | 'savings';
 const INCOME_CATEGORY_FILTERS = ['Baon', 'Allowance', 'Part-time job', 'Other'];
 
@@ -21,6 +28,7 @@ export default function HistoryScreen() {
   const theme = useTheme();
   const { settings } = useSettings();
   const { transactions, loading, save, remove, clear, restore } = useLedgerTransactions();
+  const [activeTab, setActiveTab] = useState<HistoryTab>('transactions');
   const [filter, setFilter] = useState<Filter>('all');
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -134,6 +142,10 @@ export default function HistoryScreen() {
   };
 
   const deleteHistoryTransaction = (transaction: LedgerTransaction) => {
+    if (isSavingsGoalRefund(transaction)) {
+      showMessage('Savings goal refund cannot be deleted', SAVINGS_GOAL_REFUND_DELETE_WARNING);
+      return;
+    }
     const fundMovement = isEmergencyFundMovement(transaction);
     confirmAction(
       'Are you sure you want to delete this transaction?',
@@ -144,19 +156,48 @@ export default function HistoryScreen() {
   };
 
   return (
-    <ScrollView style={{ backgroundColor: theme.background }} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-      <View style={styles.header}>
-        <Text style={[styles.title, { color: theme.text }]}>Transactions</Text>
-        <SmoothPressable
-          accessibilityRole="button"
-          accessibilityLabel="Backup and history tools"
-          accessibilityState={{ expanded: toolsVisible }}
-          onPress={() => setToolsVisible((visible) => !visible)}
-          style={[styles.toolsToggle, { backgroundColor: theme.card, borderColor: theme.border }]}
-        >
-          <Ionicons name="ellipsis-horizontal" size={19} color={theme.tint} />
-        </SmoothPressable>
+    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+      <View style={styles.topSection}>
+        <View style={styles.header}>
+          <Text style={[styles.title, { color: theme.text }]}>Transactions</Text>
+          {activeTab === 'transactions' && (
+            <SmoothPressable
+              accessibilityRole="button"
+              accessibilityLabel="Backup and history tools"
+              accessibilityState={{ expanded: toolsVisible }}
+              onPress={() => setToolsVisible((visible) => !visible)}
+              style={[styles.toolsToggle, { backgroundColor: theme.card, borderColor: theme.border }]}
+            >
+              <Ionicons name="ellipsis-horizontal" size={19} color={theme.tint} />
+            </SmoothPressable>
+          )}
+        </View>
+        <View style={[styles.tabSwitcher, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          {([
+            ['transactions', 'Transactions'],
+            ['insights', 'Insights'],
+          ] as const).map(([key, label]) => {
+            const selected = activeTab === key;
+            return (
+              <SmoothPressable
+                key={key}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                onPress={() => setActiveTab(key)}
+                style={[styles.tabOption, selected && { backgroundColor: theme.buttonPrimary }]}
+              >
+                <Text style={{ color: selected ? '#FFFFFF' : theme.textSecondary, fontSize: 13, fontWeight: '700' }}>
+                  {label}
+                </Text>
+              </SmoothPressable>
+            );
+          })}
+        </View>
       </View>
+      {activeTab === 'insights' ? (
+        <InsightsScreen embedded />
+      ) : (
+        <ScrollView style={{ flex: 1, backgroundColor: theme.background }} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
       {toolsVisible && (
         <View style={[styles.tools, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <Text style={[styles.toolsTitle, { color: theme.textSecondary }]}>BACKUP & TOOLS</Text>
@@ -317,9 +358,18 @@ export default function HistoryScreen() {
                         accessibilityLabel={`Delete ${transaction.category} transaction`}
                         disabled={loading || busy}
                         onPress={() => deleteHistoryTransaction(transaction)}
-                        style={[styles.historyAction, { backgroundColor: theme.dangerSurface }]}
+                        style={({ pressed }) => [
+                          styles.historyAction,
+                          { backgroundColor: pressed ? theme.dangerSurface : theme.buttonSecondary },
+                        ]}
                       >
-                        <Ionicons name="trash-outline" size={16} color={theme.danger} />
+                        {({ pressed }) => (
+                          <Ionicons
+                            name="trash-outline"
+                            size={16}
+                            color={pressed ? theme.danger : theme.textSecondary}
+                          />
+                        )}
                       </SmoothPressable>
                     </View>
                   </View>
@@ -339,6 +389,8 @@ export default function HistoryScreen() {
           )}
         </View>
       )}
+        </ScrollView>
+      )}
       {editingTransaction && (
         <TransactionForm
           key={`edit-${editingTransaction.id}`}
@@ -348,7 +400,7 @@ export default function HistoryScreen() {
           onSave={save}
         />
       )}
-    </ScrollView>
+    </View>
   );
 }
 
@@ -404,9 +456,18 @@ function ToolButton({
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 24, gap: 14 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  screen: { flex: 1 },
+  topSection: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 8, gap: 10 },
+  content: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 24, gap: 14 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 38 },
   title: { fontSize: 22, fontWeight: '700', letterSpacing: -0.4 },
+  tabSwitcher: {
+    flexDirection: 'row',
+    padding: 3,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 13,
+  },
+  tabOption: { flex: 1, minHeight: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   toolsToggle: { width: 38, height: 38, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
   tools: { padding: 13, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, gap: 8 },
   toolsTitle: { fontSize: 11, fontWeight: '700', letterSpacing: 0.6 },

@@ -12,7 +12,7 @@ export type OfflineCoachTopic = 'spending' | 'cashflow' | 'budget' | 'savings' |
 
 export interface OfflineCoachData {
   transactions: LedgerTransaction[];
-  fund: EmergencyFund;
+  fund?: EmergencyFund;
   events: UpcomingEvent[];
   now: Date;
   language: AppLanguage;
@@ -117,7 +117,7 @@ export function getOfflineCoachRecommendation(data: OfflineCoachData): string {
       ? `${snapshot.topCategory} ang pinakamalaking kategorya ng gastos mo ngayong buwan: ${formatMoney(snapshot.topCategoryAmount)} (${snapshot.topCategoryShare}% ng naitalang regular na gastos). Suriin ang mga tala rito at pumili ng isang maliit na limitasyong susubukan.`
       : `${snapshot.topCategory} is your largest spending category this month at ${formatMoney(snapshot.topCategoryAmount)} (${snapshot.topCategoryShare}% of regular recorded expenses). Review those entries and choose one small limit to try.`;
   }
-  if (data.fund.goal > data.fund.balance) {
+  if (data.fund && data.fund.goal > data.fund.balance) {
     const remaining = data.fund.goal - data.fund.balance;
     return language === 'tl'
       ? `May ${formatMoney(data.fund.balance)} ka na sa pondong pang-emergency at ${formatMoney(remaining)} pa para maabot ang layunin. Magtabi lang ng maliit na halaga kung pasok ito sa badyet mo.`
@@ -172,11 +172,11 @@ export function answerOfflineCoachQuestion(
       return language === 'tl'
         ? {
             title: 'Galaw ng pera ngayong buwan',
-            body: `Naitalang kita ngayong buwan: ${formatMoney(snapshot.income)}. Regular na gastos: ${formatMoney(snapshot.expenses)}. Netong buwan: ${formatMoney(snapshot.monthlyNet)}. Magagamit ngayon: ${formatMoney(snapshot.remaining)}. Hindi kasama ang ipon sa emergency fund.`,
+            body: `Naitalang kita ngayong buwan: ${formatMoney(snapshot.income)}. Regular na gastos: ${formatMoney(snapshot.expenses)}. Netong buwan: ${formatMoney(snapshot.monthlyNet)}. Magagamit ngayon: ${formatMoney(snapshot.remaining)}.`,
           }
         : {
             title: 'Cash flow this month',
-          body: `This month's recorded income: ${formatMoney(snapshot.income)}. Regular expenses: ${formatMoney(snapshot.expenses)}. Monthly net: ${formatMoney(snapshot.monthlyNet)}. Available to spend today: ${formatMoney(snapshot.remaining)}. Emergency savings are excluded.`,
+          body: `This month's recorded income: ${formatMoney(snapshot.income)}. Regular expenses: ${formatMoney(snapshot.expenses)}. Monthly net: ${formatMoney(snapshot.monthlyNet)}. Available to spend today: ${formatMoney(snapshot.remaining)}.`,
           };
     case 'budget': {
       const monthTransactions = getMonthTransactions(data);
@@ -247,11 +247,11 @@ export function answerOfflineCoachQuestion(
           return language === 'tl'
             ? {
                 title: `Affordability: ${firstEvent.title}`,
-                body: `Magagamit mo ngayon ay ${formatMoney(snapshot.remaining)}, pero tinatayang ${formatMoney(firstEvent.amount)} ang gastos para sa ${firstEvent.title}. Kulang ka ng ${formatMoney(shortfall)}. Kung may ${daysAvailable} araw ka pa, mag-ipon ng ${formatMoney(perDay)} kada araw upang maabot ito. Hindi kasama ang emergency savings.`,
+                body: `Magagamit mo ngayon ay ${formatMoney(snapshot.remaining)}, pero tinatayang ${formatMoney(firstEvent.amount)} ang gastos para sa ${firstEvent.title}. Kulang ka ng ${formatMoney(shortfall)}. Kung may ${daysAvailable} araw ka pa, mag-ipon ng ${formatMoney(perDay)} kada araw upang maabot ito.`,
               }
             : {
                 title: `Affordability: ${firstEvent.title}`,
-                body: `You have ${formatMoney(snapshot.remaining)} available now, but ${firstEvent.title} is estimated to cost ${formatMoney(firstEvent.amount)}. You are short by ${formatMoney(shortfall)}. If there are ${daysAvailable} days left, save ${formatMoney(perDay)} per day. Emergency savings are not included.`,
+                body: `You have ${formatMoney(snapshot.remaining)} available now, but ${firstEvent.title} is estimated to cost ${formatMoney(firstEvent.amount)}. You are short by ${formatMoney(shortfall)}. If there are ${daysAvailable} days left, save ${formatMoney(perDay)} per day.`,
               };
         }
       }
@@ -268,6 +268,17 @@ export function answerOfflineCoachQuestion(
           };
     }
     case 'savings': {
+      if (!data.fund) {
+        return language === 'tl'
+          ? {
+              title: 'Pag-iipon',
+              body: 'Pumili ng maliit na halagang kaya mong itabi nang regular, at tiyaking may sapat pa para sa mga gastusin.',
+            }
+          : {
+              title: 'Saving regularly',
+              body: 'Choose a small amount you can set aside regularly, while keeping enough for your expenses.',
+            };
+      }
       if (data.fund.goal > 0) {
         const remaining = Math.max(0, data.fund.goal - data.fund.balance);
         const progress = Math.min(100, Math.round(data.fund.balance / data.fund.goal * 100));

@@ -20,6 +20,7 @@ interface Props {
 export function MessageBubble({ message, pendingLabel, onRetry }: Props) {
   const theme = useTheme();
   const reduceMotion = useReduceMotion();
+  const isSystemDivider = message.provider === 'system';
   const isUser = message.role === 'user';
   const retryable = message.status === 'error' && !!onRetry;
   const [entrance] = useState(() => new Animated.Value(0));
@@ -35,6 +36,24 @@ export function MessageBubble({ message, pendingLabel, onRetry }: Props) {
       useNativeDriver: true,
     }).start();
   }, [entrance, message.id, reduceMotion]);
+
+  if (isSystemDivider) {
+    return (
+      <View style={styles.systemDividerWrap}>
+        <View style={[styles.systemDividerPill, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <Text style={[styles.systemDividerText, { color: theme.textSecondary }]}>
+            {message.content}
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
+  const providerLabel = !isUser ? formatMessageProvider(message.provider) : null;
+  const timeLabel = new Date(message.created_at).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 
   return (
     <Animated.View
@@ -140,10 +159,7 @@ export function MessageBubble({ message, pendingLabel, onRetry }: Props) {
         </SmoothPressable>
         {message.status !== 'pending' && (
           <Text style={[styles.time, { color: theme.textSecondary }]}>
-            {new Date(message.created_at).toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit',
-            })}
+            {providerLabel ? `${timeLabel} · ${providerLabel}` : timeLabel}
           </Text>
         )}
       </View>
@@ -179,4 +195,26 @@ const styles = StyleSheet.create({
   retry: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 5, borderRadius: 8, paddingHorizontal: 10, minHeight: 44, paddingVertical: 6 },
   errorText: { fontSize: 13, flexShrink: 1 },
   time: { fontSize: 11, marginTop: 4, marginHorizontal: 4 },
+  systemDividerWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginVertical: 10,
+    paddingHorizontal: 16,
+  },
+  systemDividerPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  systemDividerText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
 });
+
+function formatMessageProvider(provider: string | null): string | null {
+  if (provider === 'cloud') return 'Cloud AI';
+  if (provider === 'local' || provider === 'offline') return 'Offline AI';
+  return null;
+}

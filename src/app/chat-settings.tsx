@@ -35,7 +35,7 @@ import { useTheme, type Theme } from '@/theme';
 import { confirmAction, showMessage } from '@/utils/confirm';
 
 const PROVIDERS: DropdownOption<ProviderId>[] = [
-  { value: 'local', label: 'Local AI', description: 'Runs on the phone, works offline' },
+  { value: 'local', label: 'Offline AI', description: 'Runs on the phone, works offline' },
   { value: 'cloud', label: 'Cloud AI', description: 'Needs internet and a cloud API key' },
 ];
 
@@ -238,9 +238,9 @@ function LocalSection({ theme }: { theme: Theme }) {
 
   if (!supportsLocalAI) {
     return (
-      <Section title="Local AI" theme={theme}>
+      <Section title="Offline AI" theme={theme}>
         <Text style={{ color: theme.textSecondary }}>
-          Local AI runs only in the Android app. In the browser, use Cloud AI.
+          Offline AI runs only in the Android app. In the browser, use Cloud AI.
         </Text>
       </Section>
     );
@@ -282,7 +282,7 @@ function LocalSection({ theme }: { theme: Theme }) {
   );
 
   return (
-    <Section title="Local AI" theme={theme}>
+    <Section title="Offline AI" theme={theme}>
       <Text style={[styles.hint, { color: theme.textSecondary, marginTop: 0 }]}>
         Runs on this Android device after a one-time download. No API key or paid API tokens are needed.
       </Text>

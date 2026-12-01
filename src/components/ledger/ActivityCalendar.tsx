@@ -81,7 +81,7 @@ export function ActivityCalendar({
         ) : (
           selectedEvents.map((event) => (
             <View key={event.id} style={[styles.selectedEvent, { borderTopColor: theme.border }]}>
-              <Ionicons name="calendar-outline" size={16} color={theme.warning} />
+              <Ionicons name="calendar-outline" size={16} color={theme.event} />
               <Text translate={false} style={[styles.eventTitle, { color: theme.text }]}>{event.title}</Text>
               {event.amount > 0 && (
                 <Text style={[styles.eventAmount, { color: theme.textSecondary }]}>{formatMoney(event.amount)}</Text>
@@ -189,8 +189,8 @@ function CalendarCard({
               <View style={styles.dayMarkers}>
                 {activity?.income && <View style={[styles.dayMarker, { backgroundColor: theme.success }]} />}
                 {activity?.expense && <View style={[styles.dayMarker, { backgroundColor: theme.danger }]} />}
-                {activity?.savings && <View style={[styles.dayMarker, { backgroundColor: theme.accent }]} />}
-                {activity?.event && <View style={[styles.dayMarker, { backgroundColor: theme.warning }]} />}
+                {activity?.savings && <View style={[styles.dayMarker, { backgroundColor: theme.savings }]} />}
+                {activity?.event && <View style={[styles.dayMarker, { backgroundColor: theme.event }]} />}
               </View>
             </SmoothPressable>
           );
@@ -199,8 +199,8 @@ function CalendarCard({
       <View style={styles.legend}>
         <LegendItem label="Income" color={theme.success} />
         <LegendItem label="Expense" color={theme.danger} />
-        <LegendItem label="Savings" color={theme.accent} />
-        <LegendItem label="Event" color={theme.warning} />
+        <LegendItem label="Savings" color={theme.savings} />
+        <LegendItem label="Event" color={theme.event} />
       </View>
       {eventsLoading && <ActivityIndicator size="small" color={theme.tint} />}
     </View>

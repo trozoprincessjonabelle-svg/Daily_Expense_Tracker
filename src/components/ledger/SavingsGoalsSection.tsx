@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
@@ -130,8 +130,8 @@ export function SavingsGoalsSection() {
           <ActivityIndicator color={theme.tint} />
         ) : goals.length === 0 ? (
           <View style={styles.emptyState}>
-            <View style={[styles.targetIcon, { backgroundColor: `${theme.tint}16` }]}>
-              <Ionicons name="radio-button-on-outline" size={25} color={theme.tint} />
+            <View style={[styles.targetIcon, { backgroundColor: `${theme.savings}18` }]}>
+              <MaterialCommunityIcons name="piggy-bank" size={25} color={theme.savings} />
             </View>
             <Text style={[styles.emptyTitle, { color: theme.text }]}>No savings goals yet</Text>
             <Text style={[styles.emptyCopy, { color: theme.textSecondary }]}>
@@ -150,8 +150,8 @@ export function SavingsGoalsSection() {
               return (
                 <View key={goal.id} style={[styles.goalRow, { borderBottomColor: theme.border }]}>
                   <View style={styles.goalHeading}>
-                    <View style={[styles.goalIcon, { backgroundColor: `${theme.tint}16` }]}>
-                      <Ionicons name={completed ? 'checkmark-circle' : 'radio-button-on-outline'} size={19} color={theme.tint} />
+                    <View style={[styles.goalIcon, { backgroundColor: `${theme.savings}18` }]}>
+                      <MaterialCommunityIcons name="piggy-bank" size={19} color={theme.savings} />
                     </View>
                     <Text translate={false} numberOfLines={1} style={[styles.goalName, { color: theme.text }]}>{goal.name}</Text>
                     <SmoothPressable
@@ -169,9 +169,18 @@ export function SavingsGoalsSection() {
                         'Delete',
                         () => removeGoal(goal)
                       )}
-                      style={styles.deleteButton}
+                      style={({ pressed }) => [
+                        styles.deleteButton,
+                        pressed && { backgroundColor: theme.dangerSurface },
+                      ]}
                     >
-                      <Ionicons name="trash-outline" size={17} color={theme.danger} />
+                      {({ pressed }) => (
+                        <Ionicons
+                          name="trash-outline"
+                          size={17}
+                          color={pressed ? theme.danger : theme.textSecondary}
+                        />
+                      )}
                     </SmoothPressable>
                   </View>
                   <View style={styles.amountRow}>

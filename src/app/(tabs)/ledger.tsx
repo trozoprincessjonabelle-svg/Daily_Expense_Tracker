@@ -60,8 +60,8 @@ export default function LedgerScreen() {
         <SavingsGoalsSection />
         <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <View style={styles.cardHeading}>
-            <View style={[styles.icon, { backgroundColor: `${theme.warning}16` }]}>
-              <Ionicons name="calendar-outline" size={17} color={theme.warning} />
+            <View style={[styles.icon, { backgroundColor: `${theme.event}16` }]}>
+              <Ionicons name="calendar-outline" size={17} color={theme.event} />
             </View>
             <Text style={[styles.cardTitle, { color: theme.text }]}>Upcoming costs</Text>
             <SmoothPressable
@@ -130,9 +130,18 @@ export default function LedgerScreen() {
                         'Delete',
                         () => removeEvent(event.id)
                       )}
-                      style={styles.deleteButton}
+                      style={({ pressed }) => [
+                        styles.deleteButton,
+                        pressed && { backgroundColor: theme.dangerSurface },
+                      ]}
                     >
-                      <Ionicons name="trash-outline" size={16} color={theme.danger} />
+                      {({ pressed }) => (
+                        <Ionicons
+                          name="trash-outline"
+                          size={16}
+                          color={pressed ? theme.danger : theme.textSecondary}
+                        />
+                      )}
                     </SmoothPressable>
                   </View>
                 );

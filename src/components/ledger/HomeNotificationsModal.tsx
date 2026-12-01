@@ -5,14 +5,24 @@ import { LocalizedText as Text } from '@/components/LocalizedText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { LedgerTransaction, UpcomingEvent } from '@/db/ledger';
 import { formatDate, formatMoney } from '@/ledger/format';
-import { useTheme } from '@/theme';
+import { daysUntilDate, formatDueWhenLabel, UPCOMING_ALERT_WINDOW_DAYS } from '@/ledger/upcomingAlerts';
+import { colors, useTheme } from '@/theme';
 import { useSettings } from '@/settings/SettingsContext';
 import { SmoothPressable } from '../SmoothPressable';
+
+export interface LowCashNotificationState {
+  remaining: number;
+  percent: number;
+  limit: number;
+  triggeredAt: number;
+}
 
 export function HomeNotificationsModal({
   visible,
   events,
   transactions,
+  lowCashAlert,
+  todayKey,
   loading,
   unreadCount,
   onClose,
@@ -21,6 +31,8 @@ export function HomeNotificationsModal({
   visible: boolean;
   events: UpcomingEvent[];
   transactions: LedgerTransaction[];
+  lowCashAlert: LowCashNotificationState | null;
+  todayKey: string;
   loading: boolean;
   unreadCount: number;
   onClose: () => void;
@@ -35,27 +47,47 @@ export function HomeNotificationsModal({
   const notifications: {
     id: string;
     createdAt: number;
+    priority: number;
     icon: React.ComponentProps<typeof Ionicons>['name'];
     tone: string;
     title: string;
     body: string;
     translateTitle: boolean;
   }[] = [
-    ...events.map((event) => ({
-      id: `event-${event.id}`,
-      createdAt: event.created_at,
-      icon: 'calendar-outline' as React.ComponentProps<typeof Ionicons>['name'],
-      tone: theme.tint,
-      title: event.title,
-      translateTitle: false,
-      body: `${formatDate(event.event_date, settings.language)}${event.amount > 0 ? ` · ${formatMoney(event.amount)}` : ''}`,
-    })),
+    ...(lowCashAlert
+      ? [{
+        id: 'low-cash-alert',
+        createdAt: lowCashAlert.triggeredAt,
+        priority: 2,
+        icon: 'warning-outline' as React.ComponentProps<typeof Ionicons>['name'],
+        tone: colors.warningRose,
+        title: lowCashAlert.percent <= 10 ? 'Very low balance' : 'Low-cash warning',
+        translateTitle: true,
+        body: `Money left: ${formatMoney(lowCashAlert.remaining)} (${lowCashAlert.percent}%). At or below your ${lowCashAlert.limit}% alert limit.`,
+      }]
+      : []),
+    ...events.map((event) => {
+      const daysUntil = daysUntilDate(event.event_date, todayKey);
+      const isDueSoon = daysUntil >= 0 && daysUntil <= UPCOMING_ALERT_WINDOW_DAYS;
+      const whenLabel = isDueSoon ? formatDueWhenLabel(daysUntil, settings.language) : null;
+      return {
+        id: `event-${event.id}`,
+        createdAt: event.created_at,
+        priority: isDueSoon ? 1 : 0,
+        icon: (isDueSoon ? 'alarm-outline' : 'calendar-outline') as React.ComponentProps<typeof Ionicons>['name'],
+        tone: isDueSoon ? (daysUntil <= 1 ? colors.warningRose : theme.warning) : theme.tint,
+        title: whenLabel ? `${event.title} (${whenLabel})` : event.title,
+        translateTitle: false,
+        body: `${isDueSoon ? 'Upcoming cost · ' : ''}${formatDate(event.event_date, settings.language)}${event.amount > 0 ? ` · ${formatMoney(event.amount)}` : ''}`,
+      };
+    }),
     ...transactions.map((transaction) => {
       const income = transaction.type === 'income';
       const goalContribution = transaction.type === 'savings';
       return {
         id: `transaction-${transaction.id}`,
         createdAt: transaction.created_at,
+        priority: 0,
         icon: income
           ? 'arrow-down-circle-outline' as React.ComponentProps<typeof Ionicons>['name']
           : goalContribution
@@ -71,7 +103,7 @@ export function HomeNotificationsModal({
         body: `${transaction.category} · ${income ? '+' : '-'}${formatMoney(transaction.amount)} · ${formatDate(transaction.transaction_date, settings.language)}`,
       };
     }),
-  ].sort((a, b) => b.createdAt - a.createdAt);
+  ].sort((a, b) => b.priority - a.priority || b.createdAt - a.createdAt);
 
   useEffect(() => {
     if (!visible) return;

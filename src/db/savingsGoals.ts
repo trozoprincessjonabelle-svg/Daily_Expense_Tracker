@@ -1,6 +1,9 @@
 import { getDb, newId } from './client';
 import { balanceThroughDate } from '@/ledger/format';
-import type { LedgerTransaction } from './ledger';
+import {
+  LEDGER_TRANSACTIONS_WITH_GOAL_EXISTS_SELECT,
+  type LedgerTransaction,
+} from './ledger';
 
 const MAX_AMOUNT = 1_000_000_000;
 
@@ -77,7 +80,8 @@ export async function addSavingsGoalContribution(
     }
     const date = localDate();
     const transactions = await db.getAllAsync<LedgerTransaction>(
-      'SELECT * FROM ledger_transactions WHERE transaction_date <= ?',
+      `${LEDGER_TRANSACTIONS_WITH_GOAL_EXISTS_SELECT}
+       WHERE ledger_transactions.transaction_date <= ?`,
       date
     );
     const availableBalance = balanceThroughDate(transactions, date);
@@ -121,13 +125,21 @@ export async function deleteSavingsGoal(id: string): Promise<void> {
     const contributionTotal = await db.getFirstAsync<{ total: number }>(
       `SELECT COALESCE(SUM(amount), 0) AS total
        FROM ledger_transactions
-       WHERE type = 'savings' AND savings_goal_id = ?`,
+       WHERE type = 'savings'
+         AND savings_goal_id = ?
+         AND savings_goal_settled = 0`,
       id
     );
     if (Math.abs((contributionTotal?.total ?? 0) - goal.saved_amount) > 0.005) {
       throw new Error('Savings goal progress no longer matches its transaction history.');
     }
 
+    await db.runAsync(
+      `UPDATE ledger_transactions
+       SET savings_goal_settled = 1
+       WHERE type = 'savings' AND savings_goal_id = ?`,
+      id
+    );
     const result = await db.runAsync('DELETE FROM ledger_savings_goals WHERE id = ?', id);
     if (result.changes !== 1) throw new Error('This savings goal is no longer available.');
     if (goal.saved_amount > 0) {

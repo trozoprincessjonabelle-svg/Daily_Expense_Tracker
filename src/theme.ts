@@ -1,5 +1,12 @@
 import { useSettings } from '@/settings/SettingsContext';
 
+export const colors = {
+  warningRose: '#FB7185',
+  warningRoseBg: 'rgba(251, 113, 133, 0.08)',
+  warningRoseSurface: 'rgba(251, 113, 133, 0.12)',
+  warningRoseBorder: 'rgba(251, 113, 133, 0.35)',
+} as const;
+
 export interface Theme {
   background: string;
   card: string;
@@ -9,6 +16,8 @@ export interface Theme {
   tint: string;
   primarySoft: string;
   accent: string;
+  savings: string;
+  event: string;
   buttonPrimary: string;
   buttonSecondary: string;
   buttonDanger: string;
@@ -35,6 +44,8 @@ const light: Theme = {
   tint: '#047857',
   primarySoft: '#ECFDF5',
   accent: '#10B981',
+  savings: '#FBBF24',
+  event: '#3B82F6',
   buttonPrimary: '#047857',
   buttonSecondary: '#ECFDF5',
   buttonDanger: '#DC2626',
@@ -42,9 +53,9 @@ const light: Theme = {
   dangerSurface: '#FFF1F2',
   dangerBorder: '#FECDD3',
   success: '#047857',
-  warning: '#B45309',
-  warningSurface: '#FFFBEB',
-  warningBorder: '#FCD34D',
+  warning: colors.warningRose,
+  warningSurface: colors.warningRoseSurface,
+  warningBorder: colors.warningRoseBorder,
   chartColors: ['#064E3B', '#047857', '#059669', '#10B981', '#34D399', '#6EE7B7'],
   userBubble: '#047857',
   userBubbleText: '#FFFFFF',
@@ -61,6 +72,8 @@ const dark: Theme = {
   tint: '#6EE7B7',
   primarySoft: '#052E2B',
   accent: '#34D399',
+  savings: '#FBBF24',
+  event: '#3B82F6',
   buttonPrimary: '#047857',
   buttonSecondary: '#262626',
   buttonDanger: '#EF4444',
@@ -68,9 +81,9 @@ const dark: Theme = {
   dangerSurface: '#2D1519',
   dangerBorder: '#5E222B',
   success: '#34D399',
-  warning: '#FBBF24',
-  warningSurface: '#2C1A0D',
-  warningBorder: '#8C501B',
+  warning: colors.warningRose,
+  warningSurface: colors.warningRoseSurface,
+  warningBorder: colors.warningRoseBorder,
   chartColors: ['#A7F3D0', '#6EE7B7', '#34D399', '#10B981', '#059669', '#047857'],
   userBubble: '#047857',
   userBubbleText: '#FFFFFF',

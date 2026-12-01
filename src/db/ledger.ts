@@ -11,11 +11,91 @@ export interface LedgerTransaction {
   transaction_date: string;
   created_at: number;
   savings_goal_id?: string | null;
+  savings_goal_settled?: number;
+  savings_goal_exists?: number;
 }
 
-export type TransactionInput = Omit<LedgerTransaction, 'id' | 'created_at'>;
+export type TransactionInput = Omit<
+  LedgerTransaction,
+  'id' | 'created_at' | 'savings_goal_settled' | 'savings_goal_exists'
+>;
 
-type FundTransaction = Pick<LedgerTransaction, 'type' | 'amount' | 'category' | 'note'>;
+type FundTransaction = Pick<
+  LedgerTransaction,
+  'type' | 'amount' | 'category' | 'note' | 'savings_goal_id' | 'savings_goal_settled' | 'savings_goal_exists'
+>;
+
+export const LEDGER_TRANSACTIONS_WITH_GOAL_EXISTS_SELECT = `
+  SELECT
+    ledger_transactions.*,
+    CASE
+      WHEN ledger_transactions.type = 'savings'
+        AND (
+          ledger_transactions.savings_goal_id IS NULL
+          OR NOT EXISTS (
+            SELECT 1 FROM ledger_savings_goals
+            WHERE ledger_savings_goals.id = ledger_transactions.savings_goal_id
+          )
+        )
+      THEN 0
+      ELSE 1
+    END AS savings_goal_exists
+  FROM ledger_transactions
+`;
+
+export const SAVINGS_GOAL_REFUND_DELETE_WARNING =
+  'This refund belongs to a deleted savings goal. It cannot be deleted because that would remove the returned money from your wallet while the goal no longer exists.';
+
+export function isSavingsGoalRefund(
+  transaction: Pick<LedgerTransaction, 'type' | 'category'>
+): boolean {
+  return transaction.type === 'income' && transaction.category === 'Savings goal refund';
+}
+
+/** True when a savings-goal contribution is settled or its goal no longer exists. */
+export function isInactiveSavingsContribution(
+  transaction: Pick<
+    LedgerTransaction,
+    'type' | 'savings_goal_id' | 'savings_goal_settled' | 'savings_goal_exists'
+  >,
+  activeGoalIds?: ReadonlySet<string>
+): boolean {
+  if (transaction.type !== 'savings') return false;
+  if (transaction.savings_goal_settled) return true;
+  if (!transaction.savings_goal_id) return true;
+  if (transaction.savings_goal_exists === 0) return true;
+  if (activeGoalIds && !activeGoalIds.has(transaction.savings_goal_id)) return true;
+  return false;
+}
+
+export function regularWalletImpact(
+  transaction: FundTransaction,
+  activeGoalIds?: ReadonlySet<string>
+): number {
+  if (
+    transaction.type === 'income'
+    && transaction.category === 'Savings goal refund'
+  ) return 0;
+  if (isInactiveSavingsContribution(transaction, activeGoalIds)) return 0;
+  if (
+    transaction.type === 'expense'
+    && transaction.category === 'Emergency fund transfer'
+    && transaction.note === 'Transfer to emergency fund'
+  ) return -transaction.amount;
+  if (
+    transaction.type === 'income'
+    && transaction.category === 'Emergency fund transfer'
+    && transaction.note === 'Returned to wallet'
+  ) return transaction.amount;
+  if (
+    transaction.type === 'income'
+    && transaction.category === 'Savings'
+    && transaction.note === 'Added to emergency fund'
+  ) return -transaction.amount;
+  if (isEmergencyFundMovement(transaction)) return 0;
+  if (transaction.type === 'savings') return -transaction.amount;
+  return transaction.type === 'income' ? transaction.amount : -transaction.amount;
+}
 
 export function emergencyFundMovement(transaction: FundTransaction): number {
   if (
@@ -91,7 +171,8 @@ function isUpcomingDate(value: string): boolean {
 export async function listTransactions(): Promise<LedgerTransaction[]> {
   const db = await getDb();
   return db.getAllAsync<LedgerTransaction>(
-    'SELECT * FROM ledger_transactions ORDER BY transaction_date DESC, created_at DESC'
+    `${LEDGER_TRANSACTIONS_WITH_GOAL_EXISTS_SELECT}
+     ORDER BY ledger_transactions.transaction_date DESC, ledger_transactions.created_at DESC`
   );
 }
 
@@ -309,6 +390,7 @@ export async function payUpcomingEvent(id: string): Promise<void> {
     if (!Number.isFinite(event.amount) || event.amount <= 0) {
       throw new Error('Add an estimated cost to this event before paying it.');
     }
+    await ensureWalletCanSpend(db, event.amount);
 
     await db.runAsync(
       `INSERT INTO ledger_transactions
@@ -333,8 +415,9 @@ export async function saveTransaction(
   }
   const db = await getDb();
   await db.withTransactionAsync(async () => {
+    let previous: LedgerTransaction | null = null;
     if (id) {
-      const previous = await db.getFirstAsync<LedgerTransaction>(
+      previous = await db.getFirstAsync<LedgerTransaction>(
         'SELECT * FROM ledger_transactions WHERE id = ?',
         id
       );
@@ -342,6 +425,13 @@ export async function saveTransaction(
       if (previous.type === 'savings' || previous.savings_goal_id) {
         throw new Error('Savings goal transactions cannot be edited as regular transactions.');
       }
+    }
+
+    if (input.type === 'expense' && regularWalletImpact(input) < 0) {
+      await ensureWalletCanSpend(db, input.amount, previous);
+    }
+
+    if (previous) {
       await adjustEmergencyFundBalance(
         db,
         emergencyFundMovement(input) - emergencyFundMovement(previous)
@@ -355,7 +445,7 @@ export async function saveTransaction(
         input.category,
         input.note,
         input.transaction_date,
-        id
+        previous.id
       );
       return;
     }
@@ -374,6 +464,32 @@ export async function saveTransaction(
       Date.now()
     );
   });
+}
+
+async function ensureWalletCanSpend(
+  db: Awaited<ReturnType<typeof getDb>>,
+  amount: number,
+  previous?: LedgerTransaction | null
+): Promise<void> {
+  const transactions = await db.getAllAsync<LedgerTransaction>(
+    LEDGER_TRANSACTIONS_WITH_GOAL_EXISTS_SELECT
+  );
+  const today = localDate();
+  const currentBalance = transactions.reduce(
+    (balance, transaction) => transaction.transaction_date <= today
+      ? balance + regularWalletImpact(transaction)
+      : balance,
+    0
+  );
+  const restoredPreviousImpact = previous && previous.transaction_date <= today
+    ? regularWalletImpact(previous)
+    : 0;
+  const availableBalance = currentBalance - restoredPreviousImpact;
+  if (amount > availableBalance) {
+    throw new Error(
+      `Expense exceeds your available wallet balance of ₱${Math.max(0, availableBalance).toFixed(2)}.`
+    );
+  }
 }
 
 export async function deleteTransaction(id: string): Promise<void> {
@@ -396,6 +512,10 @@ export async function deleteTransactions(ids: readonly string[]): Promise<void> 
       if (!transaction) throw new Error('This transaction is no longer available.');
       transactions.push(transaction);
       emergencyFundAdjustment -= emergencyFundMovement(transaction);
+    }
+
+    if (transactions.some(isSavingsGoalRefund)) {
+      throw new Error(SAVINGS_GOAL_REFUND_DELETE_WARNING);
     }
 
     await adjustEmergencyFundBalance(db, emergencyFundAdjustment);
@@ -562,5 +682,21 @@ export async function replaceTransactions(
         goal.id
       );
     }
+    await settleOrphanedSavingsGoalContributions(db);
   });
+}
+
+export async function settleOrphanedSavingsGoalContributions(
+  db: Awaited<ReturnType<typeof getDb>>
+): Promise<void> {
+  await db.runAsync(
+    `UPDATE ledger_transactions
+     SET savings_goal_settled = 1
+     WHERE type = 'savings'
+       AND savings_goal_id IS NOT NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM ledger_savings_goals
+         WHERE ledger_savings_goals.id = ledger_transactions.savings_goal_id
+       )`
+  );
 }

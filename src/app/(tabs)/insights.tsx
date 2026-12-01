@@ -10,7 +10,7 @@ import { useLedgerTransactions } from '@/hooks/useLedgerTransactions';
 import { availableBalanceThroughDate, formatMoney, sumByType } from '@/ledger/format';
 import { useTheme } from '@/theme';
 
-export function InsightsScreen() {
+export function InsightsScreen({ embedded = false }: { embedded?: boolean }) {
   const theme = useTheme();
   const { transactions, loading } = useLedgerTransactions();
   const [cashflowPeriod, setCashflowPeriod] = useState<'week' | 'month' | 'year'>('month');
@@ -70,12 +70,14 @@ export function InsightsScreen() {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: theme.background }} contentContainerStyle={styles.content}>
-      <View style={styles.header}>
-        <View>
-          <Text style={[styles.title, { color: theme.text }]}>Insights</Text>
-          <Text style={{ color: theme.textSecondary, fontSize: 14, lineHeight: 20, marginTop: 3 }}>See how your money is going</Text>
+      {!embedded && (
+        <View style={styles.header}>
+          <View>
+            <Text style={[styles.title, { color: theme.text }]}>Insights</Text>
+            <Text style={{ color: theme.textSecondary, fontSize: 14, lineHeight: 20, marginTop: 3 }}>See how your money is going</Text>
+          </View>
         </View>
-      </View>
+      )}
       {loading ? <ActivityIndicator color={theme.tint} style={styles.loader} /> : (
         <>
           <View style={styles.moneyFlowHeader}>
@@ -157,18 +159,41 @@ export function InsightsScreen() {
             <View style={styles.trendRow}>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.trendLabel, { color: theme.textSecondary }]}>This week vs last week</Text>
-                <Text style={[styles.trendValue, { color: weeklyChange !== null && weeklyChange > 0 ? theme.danger : theme.success }]}>
-                  {weeklyChange === null
-                    ? 'No previous-week comparison'
-                    : `${weeklyChange > 0 ? '+' : ''}${Math.round(weeklyChange)}%`}
-                </Text>
+                {weeklyChange === null ? (
+                  <Text style={[styles.trendEmptyValue, { color: theme.textSecondary }]}>
+                    No previous-week comparison
+                  </Text>
+                ) : (
+                  <Text style={[styles.trendValue, { color: weeklyChange > 0 ? theme.danger : theme.tint }]}>
+                    {`${weeklyChange > 0 ? '+' : ''}${Math.round(weeklyChange)}%`}
+                  </Text>
+                )}
               </View>
-              <Ionicons
-                name={weeklyChange !== null && weeklyChange > 0 ? 'trending-up-outline' : 'trending-down-outline'}
-                size={20}
-                color={weeklyChange !== null && weeklyChange > 0 ? theme.danger : theme.success}
-              />
+              {weeklyChange !== null && (
+                <View
+                  style={[
+                    styles.trendBadge,
+                    { backgroundColor: weeklyChange > 0 ? theme.dangerSurface : theme.primarySoft },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      color: weeklyChange > 0 ? theme.danger : theme.tint,
+                      fontSize: 12,
+                      fontWeight: '700',
+                    }}
+                  >
+                    {weeklyChange > 0 ? 'Higher' : weeklyChange < 0 ? 'Lower' : 'Same'}
+                  </Text>
+                </View>
+              )}
             </View>
+            {weeklyChange !== null && (
+              <WeeklyComparisonChart
+                lastWeek={previousWeekExpenses}
+                thisWeek={weekExpenses}
+              />
+            )}
           </View>
 
           <View style={styles.sectionHeader}>
@@ -287,6 +312,51 @@ function FlowAmount({ label, amount, color }: { label: string; amount: number; c
   );
 }
 
+function WeeklyComparisonChart({ lastWeek, thisWeek }: { lastWeek: number; thisWeek: number }) {
+  const theme = useTheme();
+  const max = Math.max(lastWeek, thisWeek, 1);
+  const bars = [
+    { label: 'Last week', amount: lastWeek, color: `${theme.tint}45` },
+    { label: 'This week', amount: thisWeek, color: theme.buttonPrimary },
+  ] as const;
+
+  return (
+    <View
+      accessible
+      accessibilityLabel={`Last week ${formatMoney(lastWeek)}, This week ${formatMoney(thisWeek)}`}
+      style={[styles.weeklyChart, { borderTopColor: theme.border }]}
+    >
+      <View style={[styles.weeklyBarsRow, { borderBottomColor: theme.border }]}>
+        {bars.map((item) => {
+          const heightPct = Math.max((item.amount / max) * 100, item.amount > 0 ? 12 : 4);
+          return (
+            <View key={item.label} style={styles.weeklyBarCol}>
+              <Text style={[styles.weeklyBarAmount, { color: theme.text }]}>
+                {formatMoney(item.amount)}
+              </Text>
+              <View style={styles.weeklyBarTrack}>
+                <View
+                  style={[
+                    styles.weeklyBarFill,
+                    { height: `${heightPct}%`, backgroundColor: item.color },
+                  ]}
+                />
+              </View>
+            </View>
+          );
+        })}
+      </View>
+      <View style={styles.weeklyLabelsRow}>
+        {bars.map((item) => (
+          <Text key={item.label} style={[styles.weeklyBarLabel, { color: theme.textSecondary }]}>
+            {item.label}
+          </Text>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   content: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 30, gap: 18 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
@@ -316,10 +386,20 @@ const styles = StyleSheet.create({
   shortSummaryLabel: { fontSize: 12, fontWeight: '700' },
   shortSummaryText: { fontSize: 14, lineHeight: 20 },
   categoryCount: { minHeight: 26, paddingHorizontal: 8, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  trendsCard: { borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, padding: 16 },
+  trendsCard: { borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, padding: 16, gap: 14 },
   trendRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   trendLabel: { fontSize: 14, lineHeight: 20 },
   trendValue: { fontSize: 21, fontWeight: '700', marginTop: 5 },
+  trendEmptyValue: { fontSize: 15, fontWeight: '600', marginTop: 5 },
+  trendBadge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
+  weeklyChart: { paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, gap: 6 },
+  weeklyBarsRow: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'flex-end', borderBottomWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12 },
+  weeklyBarCol: { flex: 1, alignItems: 'center', gap: 6 },
+  weeklyBarAmount: { fontSize: 12.5, fontWeight: '700' },
+  weeklyBarTrack: { height: 68, width: '100%', alignItems: 'center', justifyContent: 'flex-end' },
+  weeklyBarFill: { width: 38, borderTopLeftRadius: 8, borderTopRightRadius: 8 },
+  weeklyLabelsRow: { flexDirection: 'row', justifyContent: 'space-around', paddingHorizontal: 12 },
+  weeklyBarLabel: { flex: 1, textAlign: 'center', fontSize: 12, fontWeight: '600' },
   categoryCard: { borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, padding: 16, gap: 16 },
   categoryRow: { gap: 8 },
   categoryLine: { flexDirection: 'row', justifyContent: 'space-between' },

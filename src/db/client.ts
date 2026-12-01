@@ -1,4 +1,5 @@
 import * as SQLite from 'expo-sqlite';
+import { Platform } from 'react-native';
 
 let db: SQLite.SQLiteDatabase | null = null;
 let initPromise: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -117,6 +118,19 @@ const MIGRATIONS: string[] = [
   FROM ledger_savings_goals
   WHERE saved_amount > 0;
   `,
+  `
+  ALTER TABLE ledger_transactions
+    ADD COLUMN savings_goal_settled INTEGER NOT NULL DEFAULT 0
+    CHECK (savings_goal_settled IN (0, 1));
+  UPDATE ledger_transactions
+  SET savings_goal_settled = 1
+  WHERE type = 'savings'
+    AND savings_goal_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1 FROM ledger_savings_goals
+      WHERE ledger_savings_goals.id = ledger_transactions.savings_goal_id
+    );
+  `,
 ];
 
 export function newId(): string {
@@ -155,12 +169,19 @@ async function migrate(database: SQLite.SQLiteDatabase): Promise<void> {
   });
 }
 
+async function openAppDatabase(): Promise<SQLite.SQLiteDatabase> {
+  // On web, OPFS requires Cross-Origin-Isolation headers that the dev server
+  // doesn't provide. Skip the file-backed VFS entirely and use in-memory SQLite.
+  const dbName = Platform.OS === 'web' ? ':memory:' : 'chat.db';
+  return await SQLite.openDatabaseAsync(dbName);
+}
+
 /** Open (and migrate) the database. Safe to call from anywhere; runs once. */
 export function getDb(): Promise<SQLite.SQLiteDatabase> {
   if (db) return Promise.resolve(db);
   if (!initPromise) {
     initPromise = (async () => {
-      const database = await SQLite.openDatabaseAsync('chat.db');
+      const database = await openAppDatabase();
       await database.execAsync('PRAGMA foreign_keys = ON');
       await migrate(database);
       db = database;

@@ -10,6 +10,7 @@ import React, {
 import {
   FlatList,
   KeyboardAvoidingView,
+  ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
@@ -46,8 +47,6 @@ import {
   type MonthlyBudgetPlan,
 } from '@/db/budgets';
 import {
-  emergencyFundActivity,
-  getEmergencyFund,
   isEmergencyFundMovement,
   listEvents,
   listTransactions,
@@ -121,7 +120,6 @@ function getCoachContext(
   });
   const month = totals(monthTransactions);
   const week = totals(weekTransactions);
-  const fundActivity = emergencyFundActivity(monthTransactions);
   const categoryTotals = new Map<string, number>();
   for (const transaction of monthTransactions) {
     if (transaction.type === 'expense' && !isEmergencyFundMovement(transaction)) {
@@ -145,7 +143,6 @@ function getCoachContext(
     `Ledger summary through ${today} (amounts formatted in the app's currency):`,
     `This month: income ${formatMoney(month.income)}, expenses ${formatMoney(month.expenses)}, remaining ${formatMoney(month.income - month.expenses)}.`,
     `Last 7 days: income ${formatMoney(week.income)}, expenses ${formatMoney(week.expenses)}.`,
-    `Emergency fund this month: added ${formatMoney(fundActivity.added)}, used ${formatMoney(fundActivity.used)}. This activity is separate from cash income and expenses.`,
     `Top expense categories this month: ${topCategories.length > 0 ? JSON.stringify(topCategories) : 'none recorded'}.`,
     `Recorded transactions this month: ${monthTransactions.length}.`,
     `Saved budget plan for ${budgetPlan.month}: total monthly limit ${budgetPlan.totalAmount === null ? 'none recorded' : formatMoney(budgetPlan.totalAmount)}; category limits: ${categoryBudgets}.`,
@@ -179,11 +176,14 @@ export function ChatExperience({
   const router = useRouter();
   const id = coachMode ? 'coach' : 'main';
   const { settings, ready, update } = useSettings();
-  const { problem, modelStatus } = useAiStatus(coachMode ? 'local' : settings.provider);
+  const { problem, modelStatus } = useAiStatus(settings.provider);
   const todayKey = useCurrentDateKey();
   const budgetMonth = todayKey.slice(0, 7);
 
   const [messages, setMessages] = useState<MessageRow[]>([]);
+  const [modeInfoOpen, setModeInfoOpen] = useState(false);
+  const [modeJustSwitched, setModeJustSwitched] = useState(false);
+  const [quickBarDismissed, setQuickBarDismissed] = useState(false);
   const [input, setInput] = useState('');
   const [pendingImage, setPendingImage] = useState<string | null>(null);
   const [pendingAudio, setPendingAudio] = useState<{
@@ -202,8 +202,8 @@ export function ChatExperience({
   const abortRef = useRef<AbortController | null>(null);
   const lastDbWriteRef = useRef(0);
   const provider = useMemo(
-    () => (ready ? getProvider(coachMode ? { ...settings, provider: 'local' } : settings) : null),
-    [ready, settings, coachMode]
+    () => (ready ? getProvider(settings) : null),
+    [ready, settings]
   );
 
   useEffect(() => {
@@ -397,17 +397,17 @@ export function ChatExperience({
     const text = input.trim();
     const image = pendingImage;
     const audio = pendingAudio;
-    if ((!text && !image && !audio) || (!provider && !coachMode) || generating || (coachMode && coachContext === null)) return;
+    const usingOfflineCoach = coachMode && settings.provider === 'local' && problem !== null;
+    if ((!text && !image && !audio) || (!provider && !usingOfflineCoach) || generating || (coachMode && coachContext === null)) return;
     setGenerating(true);
     await ensureConversation(id);
 
-    if (coachMode && problem !== null) {
-      const [fund, events] = await Promise.all([getEmergencyFund(), listEvents()]);
+    if (usingOfflineCoach) {
+      const events = await listEvents();
       const topic = detectOfflineCoachTopic(text);
       const reply = topic
         ? answerOfflineCoachQuestion(topic, {
             transactions: coachTransactions,
-            fund,
             events,
             now: new Date(),
             language: settings.language,
@@ -474,6 +474,7 @@ export function ChatExperience({
       ...messages
         .filter(
           (m) =>
+            m.provider !== 'system' &&
             m.status === 'done' &&
             (m.content.length > 0 || m.image_uri || m.audio_uri)
         )
@@ -491,7 +492,7 @@ export function ChatExperience({
       },
     ];
     await runGeneration(assistantRow, history);
-  }, [input, pendingImage, pendingAudio, provider, problem, generating, messages, runGeneration, coachMode, coachContext, coachTransactions, budgetPlan, settings.language, id]);
+  }, [input, pendingImage, pendingAudio, provider, problem, generating, messages, runGeneration, coachMode, coachContext, coachTransactions, budgetPlan, settings.language, settings.provider, id]);
 
   const retry = useCallback(
     async (row: MessageRow) => {
@@ -502,6 +503,7 @@ export function ChatExperience({
         .slice(0, idx)
         .filter(
           (m) =>
+            m.provider !== 'system' &&
             m.status === 'done' &&
             (m.content.length > 0 || m.image_uri || m.audio_uri)
         )
@@ -543,29 +545,64 @@ export function ChatExperience({
       router.push('/chat-settings' as Href);
     } catch (error) {
       showMessage(
-        'Unable to open local AI setup',
+        'Unable to open offline AI setup',
         error instanceof Error ? error.message : 'Please try again.'
       );
     }
   }, [router, settings.provider, update]);
+  const selectAiMode = useCallback(async (nextProvider: 'local' | 'cloud') => {
+    if (settings.provider === nextProvider) return;
+    try {
+      await update('provider', nextProvider);
+      setQuickBarDismissed(false);
+      setModeJustSwitched(true);
+      if (messages.length > 0) {
+        await ensureConversation(id);
+        const dividerText = nextProvider === 'cloud'
+          ? 'Switched to Cloud AI'
+          : supportsLocalAI && modelStatus.state === 'loaded'
+            ? 'Switched to Offline AI'
+            : 'Switched to Offline AI · budget mode';
+        const dividerRow = await insertMessage({
+          conversation_id: id,
+          role: 'assistant',
+          content: dividerText,
+          status: 'done',
+          error: null,
+          provider: 'system',
+          image_uri: null,
+          audio_uri: null,
+        });
+        setMessages((prev) => [...prev, dividerRow]);
+      }
+    } catch (error) {
+      showMessage(
+        'Unable to switch AI mode',
+        error instanceof Error ? error.message : 'Please try again.'
+      );
+    }
+  }, [id, messages.length, modelStatus.state, settings.provider, update]);
   const suggestions = coachMode
     ? settings.language === 'tl' ? COACH_SUGGESTIONS_TL : COACH_SUGGESTIONS
     : SUGGESTIONS;
+  const usingOfflineCoach = coachMode && settings.provider === 'local' && problem !== null;
   const localSetupNeeded = coachMode
+    && settings.provider === 'local'
     && supportsLocalAI
     && (modelStatus.state === 'not_downloaded'
       || modelStatus.state === 'paused'
       || modelStatus.state === 'downloaded');
 
   // ── Banner / send gating ────────────────────────────────────────────────
-  const banner = problem && !coachMode ? (
+  const showProviderBanner = problem !== null && (!coachMode || settings.provider === 'cloud');
+  const banner = showProviderBanner ? (
     <Banner
       text={problem}
       actionLabel="Open Settings"
       onPress={openSettings}
     />
   ) : null;
-  const sendDisabled = (problem !== null && !coachMode) || (!provider && !coachMode) || coachContextError;
+  const sendDisabled = showProviderBanner || (!provider && !usingOfflineCoach) || coachContextError;
 
   // Prefer the provider's real count; until one arrives, estimate ~4 chars per token.
   const context: ContextUsage =
@@ -590,22 +627,24 @@ export function ChatExperience({
       : 'Generating...';
 
   // Status dot + line under the title: green when ready, amber while the
-  // local model is loading/downloading, red otherwise.
-  const providerLabel =
-    !coachMode && settings.provider === 'cloud'
-      ? 'Cloud AI'
-      : 'Local AI';
+  // offline model is loading/downloading, red otherwise.
+  const providerLabel = settings.provider === 'cloud' ? 'Cloud AI' : 'Offline AI';
   const modelLoading =
-    problem === 'Loading the local model...' || modelStatus.state === 'loading';
+    settings.provider === 'local' &&
+    (problem === 'Loading the offline model...' || modelStatus.state === 'loading');
   let statusColor = theme.danger;
   let statusText = `${providerLabel} · not ready`;
   if (problem === null) {
     statusColor = theme.success;
     statusText = providerLabel;
-  } else if (modelLoading || modelStatus.state === 'downloading') {
+  } else if (settings.provider === 'local' && (modelLoading || modelStatus.state === 'downloading')) {
     statusColor = theme.warning;
-    statusText = modelLoading ? 'Loading model...' : `${providerLabel} · not ready`;
+    statusText = modelLoading ? 'Loading model...' : `${providerLabel} · budget mode`;
+  } else if (usingOfflineCoach) {
+    statusColor = theme.success;
+    statusText = `${providerLabel} · budget mode`;
   }
+  const showModeBrief = coachMode && (modeInfoOpen || messages.length === 0);
 
   return (
     <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={insets.top} style={[styles.container, { backgroundColor: theme.background }]}>
@@ -628,8 +667,71 @@ export function ChatExperience({
         </View>
         {!coachMode && <ContextRing usage={context} theme={theme} />}
         <IconButton icon="trash-outline" label="Clear chat" onPress={clearChat} disabled={generating || messages.length === 0} />
-        {!coachMode && <IconButton icon="settings-outline" label="Chat settings" onPress={openSettings} />}
+        <IconButton icon="settings-outline" label="Chat settings" onPress={openSettings} />
       </View>
+      {coachMode && (
+        <View style={[styles.modeCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <View style={styles.modeRow}>
+            <View style={[styles.modeSwitcher, { backgroundColor: theme.background, borderColor: theme.border }]}>
+              {([
+                ['local', 'Offline AI', 'phone-portrait-outline'],
+                ['cloud', 'Cloud AI', 'cloud-outline'],
+              ] as const).map(([key, label, icon]) => {
+                const selected = settings.provider === key;
+                return (
+                  <SmoothPressable
+                    key={key}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected }}
+                    onPress={() => { void selectAiMode(key); }}
+                    style={[styles.modeOption, selected && { backgroundColor: theme.buttonPrimary }]}
+                  >
+                    <Ionicons
+                      name={icon}
+                      size={14}
+                      color={selected ? '#FFFFFF' : theme.textSecondary}
+                    />
+                    <Text style={{ color: selected ? '#FFFFFF' : theme.textSecondary, fontSize: 12.5, fontWeight: '700' }}>
+                      {label}
+                    </Text>
+                  </SmoothPressable>
+                );
+              })}
+            </View>
+            <SmoothPressable
+              accessibilityRole="button"
+              accessibilityLabel="Toggle AI mode info"
+              accessibilityState={{ expanded: showModeBrief }}
+              onPress={() => setModeInfoOpen((prev) => !prev)}
+              style={[styles.modeInfoButton, { backgroundColor: theme.background, borderColor: theme.border }]}
+            >
+              <Ionicons
+                name={showModeBrief ? 'information-circle' : 'information-circle-outline'}
+                size={18}
+                color={theme.tint}
+              />
+            </SmoothPressable>
+          </View>
+          {showModeBrief ? (
+            <View style={styles.modeBriefList}>
+              <Text style={[styles.modeBriefText, { color: theme.textSecondary }]}>
+                <Text style={[styles.modeBriefTitle, { color: theme.text }]}>Offline AI: </Text>
+                Runs on your device without internet. Budget, spending, and savings questions work right away and stay private on this phone.
+              </Text>
+              <Text style={[styles.modeBriefText, { color: theme.textSecondary }]}>
+                <Text style={[styles.modeBriefTitle, { color: theme.text }]}>Cloud AI: </Text>
+                Connects to Gemini over the internet for wider answers, images, and voice. Requires internet and a Gemini API key in Settings.
+              </Text>
+            </View>
+          ) : (
+            <Text style={[styles.modeHint, { color: theme.textSecondary }]}>
+              {settings.provider === 'cloud'
+                ? 'Cloud AI: Uses Gemini online (needs internet & API key).'
+                : 'Offline AI: Runs privately on your device without internet.'}
+            </Text>
+          )}
+        </View>
+      )}
       {banner}
       {coachMode && coachContextError && (
         <View style={[styles.coachNotice, { backgroundColor: theme.card, borderBottomColor: theme.border }]}>
@@ -645,7 +747,7 @@ export function ChatExperience({
             Set up on-device AI to answer general questions without an API key or paid AI tokens. The one-time model download is about 2.6 GB.
           </Text>
           <Button
-            label={modelStatus.state === 'downloaded' ? 'Load local AI' : 'Set up local AI'}
+            label={modelStatus.state === 'downloaded' ? 'Load Offline AI' : 'Set up Offline AI'}
             icon="download-outline"
             onPress={() => void openLocalSetup()}
           />
@@ -661,23 +763,25 @@ export function ChatExperience({
           </Text>
           <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
             {coachMode
-              ? problem !== null
-                ? supportsLocalAI
-                  ? 'Offline budget answers are available now. Set up on-device AI for general questions without paid API tokens.'
-                  : 'Budget answers work offline here. General on-device AI requires the Android app and a one-time model download.'
-                : 'Ask general questions or get budget advice based on the summary shown above. Replies run on your device without paid API tokens.'
+              ? settings.provider === 'cloud'
+                ? 'Ask general questions or get budget advice powered by Gemini over the internet.'
+                : problem !== null
+                  ? supportsLocalAI
+                    ? 'Offline budget answers are available now. Set up Offline AI for general questions without paid API tokens.'
+                    : 'Budget answers work offline here. General Offline AI requires the Android app and a one-time model download.'
+                  : 'Ask general questions or get budget advice based on the summary shown above. Replies run offline on your device.'
               : 'Ask anything. Your chat is saved on this device.'}
           </Text>
           <View style={styles.chips}>
             {suggestions.map((s) => (
               <SmoothPressable
                 key={s.label}
-                disabled={(problem !== null && !coachMode) || coachContextError}
+                disabled={showProviderBanner || coachContextError}
                 onPress={() => setInput(s.prompt)}
                 style={[
                   styles.chip,
                   { backgroundColor: theme.buttonSecondary, borderColor: theme.buttonSecondary },
-                  (problem !== null && !coachMode) || coachContextError ? styles.chipDisabled : undefined,
+                  showProviderBanner || coachContextError ? styles.chipDisabled : undefined,
                 ]}
               >
                 <Ionicons name={s.icon} size={18} color={theme.tint} />
@@ -705,6 +809,57 @@ export function ChatExperience({
           )}
         />
       )}
+      {coachMode && !quickBarDismissed && (modeJustSwitched || (settings.provider === 'local' && messages.length > 0)) && (
+        <View style={[styles.quickBar, { backgroundColor: theme.card, borderTopColor: theme.border }]}>
+          <View style={styles.quickBarHeader}>
+            <Ionicons
+              name={settings.provider === 'cloud' ? 'sparkles-outline' : 'bulb-outline'}
+              size={14}
+              color={theme.tint}
+            />
+            <Text style={[styles.quickBarTitle, { color: theme.textSecondary }]}>
+              {settings.provider === 'cloud'
+                ? 'Cloud AI active — ask anything, or try a quick prompt:'
+                : 'Offline AI: Ask directly about spending, budgets, or savings (avoid "hi"):'}
+            </Text>
+            <SmoothPressable
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss quick prompts"
+              onPress={() => {
+                setQuickBarDismissed(true);
+                setModeJustSwitched(false);
+              }}
+              style={styles.quickBarClose}
+            >
+              <Ionicons name="close" size={15} color={theme.textSecondary} />
+            </SmoothPressable>
+          </View>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.quickBarChips}
+            keyboardShouldPersistTaps="handled"
+          >
+            {suggestions.map((s) => (
+              <SmoothPressable
+                key={s.label}
+                disabled={showProviderBanner || coachContextError}
+                onPress={() => setInput(s.prompt)}
+                style={[
+                  styles.quickBarChip,
+                  { backgroundColor: theme.buttonSecondary, borderColor: theme.border },
+                  showProviderBanner || coachContextError ? styles.chipDisabled : undefined,
+                ]}
+              >
+                <Ionicons name={s.icon} size={14} color={theme.tint} />
+                <Text style={{ color: theme.text, fontSize: 12.5, fontWeight: '600' }}>
+                  {s.label}
+                </Text>
+              </SmoothPressable>
+            ))}
+          </ScrollView>
+        </View>
+      )}
       <ChatInput
         value={input}
         onChange={setInput}
@@ -713,13 +868,13 @@ export function ChatExperience({
         disabled={sendDisabled || (coachMode && coachContext === null)}
         generating={generating}
         imageUri={pendingImage}
-        onPickImage={provider && (!coachMode || problem === null) ? attachImage : undefined}
+        onPickImage={provider && problem === null ? attachImage : undefined}
         onRemoveImage={() => setPendingImage(null)}
         audio={pendingAudio}
         onRemoveAudio={() => setPendingAudio(null)}
         recording={voice.recording}
         recordingMs={voice.durationMs}
-        onStartRecording={provider && (!coachMode || problem === null) ? startRecording : undefined}
+        onStartRecording={provider && problem === null ? startRecording : undefined}
         onStopRecording={finishRecording}
         onCancelRecording={cancelRecording}
       />
@@ -793,6 +948,30 @@ const styles = StyleSheet.create({
   chipDisabled: { opacity: 0.5 },
   list: { paddingVertical: 12 },
   coachNotice: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth },
+  modeCard: { marginHorizontal: 14, marginTop: 8, padding: 10, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, gap: 8 },
+  modeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  modeSwitcher: { flex: 1, flexDirection: 'row', padding: 3, borderRadius: 11, borderWidth: StyleSheet.hairlineWidth, gap: 3 },
+  modeOption: { flex: 1, minHeight: 34, borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  modeInfoButton: { width: 38, height: 38, borderRadius: 11, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
+  modeBriefList: { gap: 5, paddingHorizontal: 2 },
+  modeBriefTitle: { fontSize: 12, fontWeight: '700' },
+  modeBriefText: { fontSize: 12, lineHeight: 17 },
+  modeHint: { fontSize: 11.5, lineHeight: 16, paddingHorizontal: 2 },
+  quickBar: { paddingTop: 8, paddingBottom: 6, borderTopWidth: StyleSheet.hairlineWidth, gap: 6 },
+  quickBarHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14 },
+  quickBarTitle: { flex: 1, fontSize: 11.5, lineHeight: 16, fontWeight: '500' },
+  quickBarClose: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  quickBarChips: { flexDirection: 'row', gap: 6, paddingHorizontal: 14, paddingBottom: 2 },
+  quickBarChip: {
+    minHeight: 34,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
   localSetupCard: { marginHorizontal: 12, marginTop: 8, padding: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, gap: 10 },
   localSetupCopy: { fontSize: 12.5, lineHeight: 17 },
 });

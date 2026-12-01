@@ -46,6 +46,19 @@ export const QUICK_EXPENSE_CATEGORIES = [
 const INCOME_CATEGORIES = ['Baon', 'Allowance', 'Part-time job', 'E-wallet', 'Other'];
 const ADD_MONEY_CATEGORIES = ['Cash'];
 const MAX_AMOUNT = 1_000_000_000;
+const QUICK_EXPENSE_NOTE_EXAMPLES: Record<string, string> = {
+  Food: 'Jollibee',
+  Transport: 'Tricycle',
+  'School supplies': 'Notebook',
+  'Rent/Boarding': 'Boarding house rent',
+  Bills: 'Electricity bill',
+  'Projects & printing': 'Printed project',
+  'Tuition & school fees': 'Tuition fee',
+  'Load & data': 'Mobile load',
+  'Personal care': 'Shampoo',
+  Entertainment: 'Movie ticket',
+  Custom: 'What it was for',
+};
 const QUICK_CATEGORY_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   Food: 'restaurant-outline',
   Transport: 'bus-outline',
@@ -150,6 +163,9 @@ export function TransactionForm({
       ? ADD_MONEY_CATEGORIES
       : INCOME_CATEGORIES;
   const eWalletOptions = [...DEFAULT_EWALLETS, ...customWallets];
+  const notePlaceholder = type === 'income'
+    ? 'Note (e.g. allowance)'
+    : `Note (e.g. ${QUICK_EXPENSE_NOTE_EXAMPLES[category] ?? category})`;
   const parsedAmount = Number(amount.replace(',', '.'));
   const amountIsTooLarge = Number.isFinite(parsedAmount) && parsedAmount > MAX_AMOUNT;
   const exceedsRegularBalance = type === 'expense'
@@ -363,6 +379,19 @@ export function TransactionForm({
           ₱{amount || '0'}
         </Text>
       </View>
+      {exceedsRegularBalance && (
+        <View
+          style={[
+            styles.balanceWarning,
+            { backgroundColor: theme.warningSurface, borderColor: theme.warningBorder },
+          ]}
+        >
+          <Ionicons name="warning-outline" size={16} color={theme.warning} />
+          <Text style={[styles.balanceWarningText, { color: theme.textSecondary }]}>
+            {`Insufficient wallet balance. You have ₱${Math.max(0, regularBalance ?? 0).toFixed(2)} available.`}
+          </Text>
+        </View>
+      )}
 
       {type === 'expense' && (
         <>
@@ -414,7 +443,7 @@ export function TransactionForm({
           accessibilityLabel="Optional description"
           value={note}
           onChangeText={setNote}
-          placeholder={type === 'income' ? 'Note (e.g. allowance)' : 'Note (e.g. Jollibee)'}
+          placeholder={notePlaceholder}
           placeholderTextColor={theme.textSecondary}
           maxLength={120}
           style={[styles.quickNote, { color: theme.text, backgroundColor: theme.background, borderColor: theme.border }]}
@@ -851,6 +880,8 @@ const styles = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   emergencyHint: { flexDirection: 'row', alignItems: 'center', gap: 7, borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 8, marginTop: 9 },
   emergencyHintText: { flex: 1, fontSize: 11, lineHeight: 16 },
+  balanceWarning: { flexDirection: 'row', alignItems: 'center', gap: 7, borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 8, marginTop: 8 },
+  balanceWarningText: { flex: 1, fontSize: 12, lineHeight: 17 },
   chip: { paddingVertical: 9, paddingHorizontal: 13, borderRadius: 17, borderWidth: StyleSheet.hairlineWidth },
   walletPicker: { gap: 10, marginTop: 14 },
   addWalletRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },

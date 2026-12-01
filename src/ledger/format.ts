@@ -1,5 +1,7 @@
 import {
   isEmergencyFundMovement,
+  isInactiveSavingsContribution,
+  regularWalletImpact,
   type LedgerTransaction,
 } from '@/db/ledger';
 
@@ -54,11 +56,17 @@ export function currentMonthTransactions(
 
 export function sumByType(
   transactions: LedgerTransaction[],
-  type: LedgerTransaction['type']
+  type: LedgerTransaction['type'],
+  activeGoalIds?: ReadonlySet<string>
 ): number {
   return transactions.reduce(
     (total, item) => total + (
-      item.type === type && !isEmergencyFundMovement(item) ? item.amount : 0
+      item.type === type
+        && !isEmergencyFundMovement(item)
+        && !(type === 'income' && item.category === 'Savings goal refund')
+        && !isInactiveSavingsContribution(item, activeGoalIds)
+        ? item.amount
+        : 0
     ),
     0
   );
@@ -66,32 +74,83 @@ export function sumByType(
 
 export function balanceThroughDate(
   transactions: LedgerTransaction[],
-  date: string
+  date: string,
+  activeGoalIds?: ReadonlySet<string>
 ): number {
   return transactions.reduce((balance, transaction) => {
     if (transaction.transaction_date > date) return balance;
-    if (transaction.category === 'Emergency fund transfer'
-      && transaction.note === 'Transfer to emergency fund') {
-      return balance - transaction.amount;
-    }
-    if (transaction.category === 'Emergency fund transfer'
-      && transaction.note === 'Returned to wallet') {
-      return balance + transaction.amount;
-    }
-    if (transaction.type === 'income'
-      && transaction.category === 'Savings'
-      && transaction.note === 'Added to emergency fund') {
-      return balance - transaction.amount;
-    }
-    if (isEmergencyFundMovement(transaction)) return balance;
-    if (transaction.type === 'savings') return balance - transaction.amount;
-    return balance + (transaction.type === 'income' ? transaction.amount : -transaction.amount);
+    return balance + regularWalletImpact(transaction, activeGoalIds);
   }, 0);
 }
 
 export function availableBalanceThroughDate(
   transactions: LedgerTransaction[],
-  date: string
+  date: string,
+  activeGoalIds?: ReadonlySet<string>
 ): number {
-  return Math.max(0, balanceThroughDate(transactions, date));
+  return Math.max(0, balanceThroughDate(transactions, date, activeGoalIds));
+}
+
+export interface CashPercentMetrics {
+  remainingPercent: number | null;
+  usedPercent: number | null;
+}
+
+/** Single source of truth for remaining and used cash percentages. */
+export function calculateCashPercentages(
+  remaining: number,
+  base: number
+): CashPercentMetrics {
+  if (!Number.isFinite(remaining) || !Number.isFinite(base) || base <= 0) {
+    return { remainingPercent: null, usedPercent: null };
+  }
+  const clamped = Math.max(0, Math.min(100, (remaining / base) * 100));
+  const remainingPercent = Math.round(clamped);
+  return {
+    remainingPercent,
+    usedPercent: 100 - remainingPercent,
+  };
+}
+
+export interface DailyLedgerSummary {
+  income: number;
+  expenses: number;
+  savings: number;
+  carryover: number;
+  balance: number;
+  availableToday: number;
+  remainingPercent: number | null;
+  usedPercent: number | null;
+}
+
+export function dailyLedgerSummary(
+  transactions: LedgerTransaction[],
+  date: string,
+  activeGoalIds?: ReadonlySet<string>
+): DailyLedgerSummary {
+  const todayTransactions = transactions.filter(
+    (transaction) => transaction.transaction_date === date
+  );
+  const income = sumByType(todayTransactions, 'income', activeGoalIds);
+  const expenses = sumByType(todayTransactions, 'expense', activeGoalIds);
+  const savings = sumByType(todayTransactions, 'savings', activeGoalIds);
+  const balance = balanceThroughDate(transactions, date, activeGoalIds);
+  const todayWalletImpact = todayTransactions.reduce(
+    (total, transaction) => total + regularWalletImpact(transaction, activeGoalIds),
+    0
+  );
+  const openingBalance = balance - todayWalletImpact;
+  const availableToday = Math.max(0, openingBalance) + income;
+  const { remainingPercent, usedPercent } = calculateCashPercentages(balance, availableToday);
+
+  return {
+    income,
+    expenses,
+    savings,
+    carryover: openingBalance,
+    balance,
+    availableToday,
+    remainingPercent,
+    usedPercent,
+  };
 }

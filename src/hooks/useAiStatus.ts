@@ -27,16 +27,16 @@ export function useAiStatus(providerOverride?: ProviderId): AiStatus {
   const provider = providerOverride ?? settings.provider;
   let problem: string | null = null;
   if (provider === 'cloud') {
-    if (!isOnline) problem = "You're offline - switch to Local AI in Settings.";
+    if (!isOnline) problem = "You're offline - switch to Offline AI.";
     else if (!settings.geminiApiKey) problem = 'No Gemini API key set.';
   } else if (!supportsLocalAI) {
-    problem = 'Local AI runs only in the Android app.';
+    problem = 'Offline AI model runs only in the Android app.';
   } else if (modelStatus.state === 'loading') {
-    problem = 'Loading the local model...';
+    problem = 'Loading the offline model...';
   } else if (modelStatus.state === 'downloaded') {
-    problem = 'Local model not loaded. Load it in Chat settings.';
+    problem = 'Offline model not loaded. Load it in Chat settings.';
   } else if (modelStatus.state !== 'loaded') {
-    problem = 'Local model not downloaded.';
+    problem = 'Offline model not downloaded.';
   }
 
   return { problem, modelStatus, isOnline };

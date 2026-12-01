@@ -45,7 +45,7 @@ export const DEFAULT_SETTINGS: Settings = {
   systemPrompt: DEFAULT_SYSTEM_PROMPT,
   nickname: '',
   onboarded: false,
-  theme: 'dark',
+  theme: 'light',
   language: 'en',
 };
 
